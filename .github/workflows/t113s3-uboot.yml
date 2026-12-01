@@ -1,4 +1,4 @@
-name: T113-S3 Screen Only Pin & Backlight Test
+name: T113-S3 Generic 10.1inch 50Pin RGB Screen Test
 
 on:
   workflow_dispatch:
@@ -16,26 +16,33 @@ jobs:
       matrix:
         include:
           - order: "1"
-            variant: pwm-pd22-en-pe11
+            variant: 50pin-pwm-pd22-inv
+            defconfig: mangopi_mq_r_defconfig
+            bl_pwm: "PD22"
+            bl_en: ""
+            lcd_power: ""
+            bl_active_low: "1"
+          - order: "2"
+            variant: 50pin-pwm-pd22-norm
+            defconfig: mangopi_mq_r_defconfig
+            bl_pwm: "PD22"
+            bl_en: ""
+            lcd_power: ""
+            bl_active_low: "0"
+          - order: "3"
+            variant: 50pin-pwm-pd22-bl-pe11
             defconfig: mangopi_mq_r_defconfig
             bl_pwm: "PD22"
             bl_en: "PE11"
             lcd_power: ""
-            bl_active_low: "0"
-          - order: "2"
-            variant: pwm-pd22-en-pe11-pwr-pe12
-            defconfig: mangopi_mq_r_defconfig
-            bl_pwm: "PD22"
-            bl_en: "PE11"
-            lcd_power: "PE12"
-            bl_active_low: "0"
-          - order: "3"
-            variant: pwm-pd22-en-pg13
+            bl_active_low: "1"
+          - order: "4"
+            variant: 50pin-pwm-pd22-bl-pg13-pwr-pe12
             defconfig: mangopi_mq_r_defconfig
             bl_pwm: "PD22"
             bl_en: "PG13"
-            lcd_power: ""
-            bl_active_low: "0"
+            lcd_power: "PE12"
+            bl_active_low: "1"
 
     steps:
       - name: Checkout U-Boot
@@ -72,10 +79,11 @@ jobs:
         run: |
           make ARCH=arm CROSS_COMPILE=arm-linux-gnueabihf- "${{ matrix.defconfig }}"
 
+          # 仅配置 10.1寸 50Pin 通用 RGB18 屏幕（1024x600@51MHz 原厂时序），不改动其他外设驱动
           ./scripts/config --enable CONFIG_VIDEO
           ./scripts/config --enable CONFIG_DM_VIDEO
+          ./scripts/config --enable CONFIG_VIDEO_LCD_PANEL_RGB
           ./scripts/config --enable CONFIG_VIDEO_LCD_IF_PARALLEL
-          ./scripts/config --enable CONFIG_VIDEO_LCD_PANEL_PARALLEL
           ./scripts/config --set-str CONFIG_VIDEO_LCD_MODE "x:1024,y:600,depth:18,pclk_khz:51000,le:170,ri:140,up:28,lo:2,hs:10,vs:5,sync:0,vmode:0"
 
           ./scripts/config --set-str CONFIG_VIDEO_LCD_BL_PWM "$BL_PWM"
@@ -87,8 +95,6 @@ jobs:
           else
             ./scripts/config --disable CONFIG_VIDEO_LCD_BL_PWM_ACTIVE_LOW
           fi
-
-          ./scripts/config --set-int CONFIG_CONS_INDEX 1
 
           make ARCH=arm CROSS_COMPILE=arm-linux-gnueabihf- olddefconfig
 
