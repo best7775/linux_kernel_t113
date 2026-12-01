@@ -4,16 +4,22 @@ on:
   workflow_dispatch:
   push:
     branches: [ main, master ]
-  pull_request:
-    branches: [ main, master ]
 
 jobs:
   build:
     runs-on: ubuntu-latest
     steps:
-      - name: Checkout repository
+      - name: Checkout current repository
         uses: actions/checkout@v4
         with:
+          path: current_repo
+
+      - name: Checkout U-Boot source repository
+        uses: actions/checkout@v4
+        with:
+          # 请替换为实际包含 U-Boot 2025.01（第 4 版）源码的仓库，如: ${{ github.repository_owner }}/u-boot
+          repository: ${{ github.repository_owner }}/u-boot
+          path: uboot_src
           submodules: recursive
 
       - name: Install build dependencies
@@ -31,27 +37,41 @@ jobs:
             python3-setuptools \
             make
 
-      - name: Locate U-Boot source and T113 defconfig
+      - name: Inspect directory and find T113 defconfig
         run: |
-          UBOOT_DIR="."
-          if [ ! -d "configs" ] && [ -d "u-boot/configs" ]; then
-            UBOOT_DIR="u-boot"
-          fi
-          echo "UBOOT_DIR=$UBOOT_DIR" >> "$GITHUB_ENV"
+          echo "=== current_repo ==="
+          ls -la current_repo
+          echo "=== uboot_src ==="
+          ls -la uboot_src
 
-          DEFCONFIG=$(ls "$UBOOT_DIR/configs" 2>/dev/null | grep -iE "t113|sun8i.*t113|mangopi.*t113" | head -n 1 || true)
-          if [ -z "$DEFCONFIG" ]; then
-            DEFCONFIG=$(ls "$UBOOT_DIR/configs" 2>/dev/null | grep -iE "sun8i|mangopi|t113" | head -n 1 || true)
-          fi
+          UBOOT_DIR=""
+          for candidate in "uboot_src" "uboot_src/u-boot" "current_repo" "current_repo/u-boot"; do
+            if [ -d "$candidate/configs" ]; then
+              UBOOT_DIR="$candidate"
+              break
+            fi
+          done
 
-          if [ -z "$DEFCONFIG" ]; then
-            echo "No matching T113/sun8i defconfig found in $UBOOT_DIR/configs"
-            ls "$UBOOT_DIR/configs" | head -n 50
+          if [ -z "$UBOOT_DIR" ]; then
+            echo "ERROR: No U-Boot 'configs' directory found in current_repo or uboot_src."
+            echo "Please verify which repository/branch holds U-Boot 2025.01 source code."
             exit 1
           fi
 
-          echo "Selected DEFCONFIG=$DEFCONFIG"
+          DEFCONFIG=$(ls "$UBOOT_DIR/configs" | grep -iE "t113|mangopi" | head -n 1 || true)
+          if [ -z "$DEFCONFIG" ]; then
+            DEFCONFIG=$(ls "$UBOOT_DIR/configs" | grep -iE "sun8i" | head -n 1 || true)
+          fi
+
+          if [ -z "$DEFCONFIG" ]; then
+            echo "ERROR: No t113/mangopi/sun8i defconfig in $UBOOT_DIR/configs"
+            ls "$UBOOT_DIR/configs" | head -n 60
+            exit 1
+          fi
+
+          echo "UBOOT_DIR=$UBOOT_DIR" >> "$GITHUB_ENV"
           echo "DEFCONFIG=$DEFCONFIG" >> "$GITHUB_ENV"
+          echo "Using UBOOT_DIR=$UBOOT_DIR, DEFCONFIG=$DEFCONFIG"
 
       - name: Configure UART0 and USB keyboard support
         working-directory: ${{ env.UBOOT_DIR }}
