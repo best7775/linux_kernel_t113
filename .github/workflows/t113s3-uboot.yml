@@ -1,4 +1,4 @@
-name: T113-S3 Generic 10.1inch 50Pin RGB Screen Test
+name: T113-S3 sun8iw20 10.1inch 50Pin LCD Fix
 
 on:
   workflow_dispatch:
@@ -16,36 +16,28 @@ jobs:
       matrix:
         include:
           - order: "1"
-            variant: 50pin-pwm-pd22-inv
-            defconfig: mangopi_mq_r_defconfig
+            variant: sd-50pin-pwm7-pl4
+            bl_en: "PL4"
             bl_pwm: "PD22"
-            bl_en: ""
-            lcd_power: ""
             bl_active_low: "1"
           - order: "2"
-            variant: 50pin-pwm-pd22-norm
-            defconfig: mangopi_mq_r_defconfig
+            variant: sd-50pin-pwm7-pe4
+            bl_en: "PE4"
             bl_pwm: "PD22"
-            bl_en: ""
-            lcd_power: ""
-            bl_active_low: "0"
+            bl_active_low: "1"
           - order: "3"
-            variant: 50pin-pwm-pd22-bl-pe11
-            defconfig: mangopi_mq_r_defconfig
+            variant: sd-50pin-pwm7-pg4
+            bl_en: "PG4"
             bl_pwm: "PD22"
-            bl_en: "PE11"
-            lcd_power: ""
             bl_active_low: "1"
           - order: "4"
-            variant: 50pin-pwm-pd22-bl-pg13-pwr-pe12
-            defconfig: mangopi_mq_r_defconfig
+            variant: sd-50pin-pwm7-pl4-norm
+            bl_en: "PL4"
             bl_pwm: "PD22"
-            bl_en: "PG13"
-            lcd_power: "PE12"
-            bl_active_low: "1"
+            bl_active_low: "0"
 
     steps:
-      - name: Checkout U-Boot
+      - name: Checkout U-Boot (sunxi)
         uses: actions/checkout@v4
         with:
           repository: u-boot/u-boot
@@ -72,23 +64,26 @@ jobs:
       - name: Configure ${{ matrix.order }}-${{ matrix.variant }}
         working-directory: u-boot
         env:
-          BL_PWM: ${{ matrix.bl_pwm }}
           BL_EN: ${{ matrix.bl_en }}
-          LCD_POWER: ${{ matrix.lcd_power }}
+          BL_PWM: ${{ matrix.bl_pwm }}
           BL_ACTIVE_LOW: ${{ matrix.bl_active_low }}
         run: |
-          make ARCH=arm CROSS_COMPILE=arm-linux-gnueabihf- "${{ matrix.defconfig }}"
+          make ARCH=arm CROSS_COMPILE=arm-linux-gnueabihf- mangopi_mq_r_defconfig
 
-          # 仅配置 10.1寸 50Pin 通用 RGB18 屏幕（1024x600@51MHz 原厂时序），不改动其他外设驱动
+          # 1. 启用全志 DE2 + TCON LCD 底层驱动（之前缺失导致不输出信号）
           ./scripts/config --enable CONFIG_VIDEO
           ./scripts/config --enable CONFIG_DM_VIDEO
+          ./scripts/config --enable CONFIG_VIDEO_DE2
+          ./scripts/config --enable CONFIG_VIDEO_SUNXI
           ./scripts/config --enable CONFIG_VIDEO_LCD_PANEL_RGB
           ./scripts/config --enable CONFIG_VIDEO_LCD_IF_PARALLEL
+
+          # 2. 写入从原厂 eMMC 提取的 1024x600@51MHz RGB18 精确时序
           ./scripts/config --set-str CONFIG_VIDEO_LCD_MODE "x:1024,y:600,depth:18,pclk_khz:51000,le:170,ri:140,up:28,lo:2,hs:10,vs:5,sync:0,vmode:0"
 
+          # 3. 写入背光 PWM7 (PD22) 与 背光使能脚 (PL4 / PE4 / PG4)
           ./scripts/config --set-str CONFIG_VIDEO_LCD_BL_PWM "$BL_PWM"
           ./scripts/config --set-str CONFIG_VIDEO_LCD_BL_EN "$BL_EN"
-          ./scripts/config --set-str CONFIG_VIDEO_LCD_POWER "$LCD_POWER"
 
           if [ "$BL_ACTIVE_LOW" = "1" ]; then
             ./scripts/config --enable CONFIG_VIDEO_LCD_BL_PWM_ACTIVE_LOW
@@ -98,6 +93,7 @@ jobs:
 
           make ARCH=arm CROSS_COMPILE=arm-linux-gnueabihf- olddefconfig
 
+          # 防止 sunxi_simplefb_setup 链接报错
           if grep -q '^CONFIG_VIDEO_DT_SIMPLEFB=y' .config; then
             if ! grep -rn 'sunxi_simplefb_setup' drivers/video/ board/sunxi/ >/dev/null 2>&1; then
               ./scripts/config --disable CONFIG_VIDEO_DT_SIMPLEFB
@@ -105,16 +101,15 @@ jobs:
             fi
           fi
 
-      - name: Show screen config
+      - name: Verify effective video drivers
         working-directory: u-boot
         run: |
-          grep -E '^(CONFIG_VIDEO|CONFIG_DM_VIDEO|CONFIG_VIDEO_LCD_)' .config || true
+          grep -E '^(CONFIG_VIDEO|CONFIG_DM_VIDEO|CONFIG_VIDEO_DE2|CONFIG_VIDEO_SUNXI|CONFIG_VIDEO_LCD_)' .config || true
 
       - name: Build ${{ matrix.order }}-${{ matrix.variant }}
         working-directory: u-boot
         run: |
-          make ARCH=arm CROSS_COMPILE=arm-linux-gnueabihf- \
-            -j"$(nproc)"
+          make ARCH=arm CROSS_COMPILE=arm-linux-gnueabihf- -j"$(nproc)"
 
       - name: Check output
         run: |
