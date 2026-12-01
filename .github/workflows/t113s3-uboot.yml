@@ -1,112 +1,73 @@
-name: T113-S3 UART0 & DRAM Bringup Matrix
+name: Build awboot T113-S3 (UART0)
 
 on:
   workflow_dispatch:
   push:
-    branches: [main, master]
-  pull_request:
+    branches: [ main ]
 
 jobs:
   build:
-    name: "${{ matrix.order }}-${{ matrix.variant }}"
-    runs-on: ubuntu-24.04
-
+    runs-on: ubuntu-latest
     strategy:
       fail-fast: false
       matrix:
         include:
-          - order: "1"
-            variant: uart0-pe2-debug-uart-dram528
-            cons_index: "1"
-            dram_clk: "528"
-            debug_uart: "1"
-          - order: "2"
-            variant: uart0-pe2-debug-uart-dram408
-            cons_index: "1"
-            dram_clk: "408"
-            debug_uart: "1"
-          - order: "3"
-            variant: uart1-pg6-pg7-debug-uart
-            cons_index: "2"
-            dram_clk: "528"
-            debug_uart: "1"
-          - order: "4"
-            variant: uart0-pe2-std-dram360
-            cons_index: "1"
-            dram_clk: "360"
-            debug_uart: "0"
+          - variant_id: "1"
+            extra_flags: ""
+          - variant_id: "2"
+            extra_flags: ""
+          - variant_id: "3"
+            extra_flags: ""
 
     steps:
-      - name: Checkout U-Boot
+      - name: Checkout forked awboot
         uses: actions/checkout@v4
         with:
-          repository: u-boot/u-boot
-          ref: v2025.01
-          path: u-boot
-          fetch-depth: 1
+          repository: ${{ github.repository_owner }}/awboot
+          path: awboot
 
-      - name: Install build dependencies
+      - name: Install toolchain
         run: |
           sudo apt-get update
-          sudo apt-get install -y \
-            bc \
-            bison \
-            build-essential \
-            device-tree-compiler \
-            flex \
-            gcc-arm-linux-gnueabihf \
-            libgnutls28-dev \
-            libssl-dev \
-            python3-dev \
-            python3-setuptools \
-            swig
+          sudo apt-get install -y gcc-arm-none-eabi make
 
-      - name: Configure ${{ matrix.order }}-${{ matrix.variant }}
-        working-directory: u-boot
-        env:
-          CONS_INDEX: ${{ matrix.cons_index }}
-          DRAM_CLK: ${{ matrix.dram_clk }}
-          DEBUG_UART: ${{ matrix.debug_uart }}
+      - name: Configure UART0 (115200)
+        working-directory: awboot
         run: |
-          make ARCH=arm CROSS_COMPILE=arm-linux-gnueabihf- mangopi_mq_r_defconfig
+          BOARD_C=$(find . -name board.c -path "*board*" | head -n 1)
+          echo "Using $BOARD_C"
+          sed -i "s/&USART_DBG/\&usart0_dbg/" "$BOARD_C"
+          sed -i "s/sunxi_usart_init(\(&[a-z0-9_]*\), [0-9]*)/sunxi_usart_init(\1, 115200)/" "$BOARD_C"
+          grep -n "sunxi_usart_init" "$BOARD_C"
 
-          # 1. 强制开启 SPL 串口与串口编号 (1=UART0/PE2-PE3, 2=UART1)
-          ./scripts/config --enable CONFIG_SPL_SERIAL
-          ./scripts/config --set-val CONFIG_CONS_INDEX "$CONS_INDEX"
+      - name: Build awboot
+        working-directory: awboot
+        run: |
+          make clean || true
+          make VARIANT=all LOG_LEVEL=30 ${{ matrix.extra_flags }}
 
-          # 2. 调整片内 DRAM 时钟，排除高频初始化卡死导致无输出
-          ./scripts/config --set-val CONFIG_DRAM_CLK "$DRAM_CLK"
-
-          # 3. 开启早期调试串口 (在 DDR 初始化之前就强行向 0x02500000 UART0 吐字符)
-          if [ "$DEBUG_UART" = "1" ]; then
-            ./scripts/config --enable CONFIG_DEBUG_UART
-            ./scripts/config --enable CONFIG_DEBUG_UART_NS16550
-            ./scripts/config --set-val CONFIG_DEBUG_UART_BASE 0x02500000
-            ./scripts/config --set-val CONFIG_DEBUG_UART_CLOCK 24000000
-            ./scripts/config --set-val CONFIG_DEBUG_UART_SHIFT 2
-            ./scripts/config --enable CONFIG_DEBUG_UART_ANNOUNCE
+      - name: Prepare u-boot-sunxi-with-spl.bin
+        working-directory: awboot
+        run: |
+          rm -rf ../out
+          mkdir -p ../out
+          SRC_BIN=""
+          for candidate in awboot-boot-sd*.bin; do
+            if [ -e "$candidate" ]; then
+              SRC_BIN="$candidate"
+              break
+            fi
+          done
+          if [ -z "$SRC_BIN" ]; then
+            echo "No awboot-boot-sd*.bin found"
+            exit 1
           fi
-
-          make ARCH=arm CROSS_COMPILE=arm-linux-gnueabihf- olddefconfig
-
-      - name: Show UART & DRAM config
-        working-directory: u-boot
-        run: |
-          grep -E '^(CONFIG_CONS_INDEX|CONFIG_DRAM_CLK|CONFIG_SPL_SERIAL|CONFIG_DEBUG_UART)' .config || true
-
-      - name: Build ${{ matrix.order }}-${{ matrix.variant }}
-        working-directory: u-boot
-        run: |
-          make ARCH=arm CROSS_COMPILE=arm-linux-gnueabihf- -j"$(nproc)"
-
-      - name: Check output
-        run: |
-          test -s u-boot/u-boot-sunxi-with-spl.bin
-          ls -lh u-boot/u-boot-sunxi-with-spl.bin
+          cp "$SRC_BIN" "../out/u-boot-sunxi-with-spl.bin"
+          ls -lh ../out/u-boot-sunxi-with-spl.bin
 
       - name: Upload artifact
         uses: actions/upload-artifact@v4
         with:
-          name: "${{ matrix.order }}-${{ matrix.variant }}"
-          path: u-boot/u-boot-sunxi-with-spl.bin
+          name: ${{ matrix.variant_id }}
+          path: out/u-boot-sunxi-with-spl.bin
           if-no-files-found: error
