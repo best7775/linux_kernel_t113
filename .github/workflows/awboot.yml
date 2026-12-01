@@ -1,4 +1,4 @@
-name: Build T113-S3 U-Boot with SPL
+name: T113-S3 U-Boot matrix builds
 
 on:
   workflow_dispatch:
@@ -8,7 +8,23 @@ on:
 
 jobs:
   build:
+    name: Build ${{ matrix.variant }}
     runs-on: ubuntu-24.04
+
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - variant: base
+            defconfig: mangopi_mq_r_defconfig
+          - variant: usb-ums
+            defconfig: mangopi_mq_r_defconfig
+          - variant: emmc
+            defconfig: mangopi_mq_r_defconfig
+          - variant: display-rgb
+            defconfig: mangopi_mq_r_defconfig
+          - variant: display-usb-emmc
+            defconfig: mangopi_mq_r_defconfig
 
     steps:
       - name: Checkout U-Boot
@@ -23,27 +39,38 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y \
-            bc bison build-essential device-tree-compiler \
-            flex gcc-arm-linux-gnueabihf libssl-dev \
-            python3-dev python3-setuptools swig
+            bc \
+            bison \
+            build-essential \
+            device-tree-compiler \
+            flex \
+            gcc-arm-linux-gnueabihf \
+            libgnutls28-dev \
+            libssl-dev \
+            python3-dev \
+            python3-setuptools \
+            swig
 
-      - name: Configure T113-S3 starting-point defconfig
+      - name: Configure ${{ matrix.variant }}
         working-directory: u-boot
         run: |
-          make ARCH=arm CROSS_COMPILE=arm-linux-gnueabihf- mangopi_mq_r_defconfig
+          make ARCH=arm CROSS_COMPILE=arm-linux-gnueabihf- \
+            "${{ matrix.defconfig }}"
 
-      - name: Build U-Boot with SPL
+      - name: Build ${{ matrix.variant }}
         working-directory: u-boot
         run: |
-          make ARCH=arm CROSS_COMPILE=arm-linux-gnueabihf- -j"$(nproc)"
+          make ARCH=arm CROSS_COMPILE=arm-linux-gnueabihf- \
+            -j"$(nproc)"
 
-      - name: Check expected output
+      - name: Check output
         run: |
           test -s u-boot/u-boot-sunxi-with-spl.bin
           ls -lh u-boot/u-boot-sunxi-with-spl.bin
 
-      - name: Upload U-Boot with SPL
+      - name: Upload artifact
         uses: actions/upload-artifact@v4
         with:
-          name: t113s3-u-boot-sunxi-with-spl
+          name: t113s3-${{ matrix.variant }}-u-boot-with-spl
           path: u-boot/u-boot-sunxi-with-spl.bin
+          if-no-files-found: error
