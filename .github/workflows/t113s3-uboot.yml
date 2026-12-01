@@ -17,16 +17,40 @@ jobs:
         include:
           - variant: base
             defconfig: mangopi_mq_r_defconfig
+            enable_usb_ums: "0"
+            enable_emmc: "0"
+            enable_display_rgb: "0"
+            enable_sd_card: "0"
           - variant: usb-ums
             defconfig: mangopi_mq_r_defconfig
+            enable_usb_ums: "1"
+            enable_emmc: "0"
+            enable_display_rgb: "0"
+            enable_sd_card: "0"
           - variant: emmc
             defconfig: mangopi_mq_r_defconfig
-          - variant: display-rgb
+            enable_usb_ums: "0"
+            enable_emmc: "1"
+            enable_display_rgb: "0"
+            enable_sd_card: "0"
+          - variant: display-rgb-10inch
             defconfig: mangopi_mq_r_defconfig
-          - variant: display-usb-emmc
+            enable_usb_ums: "0"
+            enable_emmc: "0"
+            enable_display_rgb: "1"
+            enable_sd_card: "0"
+          - variant: display-usb-emmc-10inch
             defconfig: mangopi_mq_r_defconfig
+            enable_usb_ums: "1"
+            enable_emmc: "1"
+            enable_display_rgb: "1"
+            enable_sd_card: "0"
           - variant: sd-card
             defconfig: mangopi_mq_r_defconfig
+            enable_usb_ums: "0"
+            enable_emmc: "0"
+            enable_display_rgb: "0"
+            enable_sd_card: "1"
 
     steps:
       - name: Checkout U-Boot
@@ -58,10 +82,14 @@ jobs:
         env:
           VARIANT: ${{ matrix.variant }}
           DEFCONFIG: ${{ matrix.defconfig }}
+          ENABLE_USB_UMS: ${{ matrix.enable_usb_ums }}
+          ENABLE_EMMC: ${{ matrix.enable_emmc }}
+          ENABLE_DISPLAY_RGB: ${{ matrix.enable_display_rgb }}
+          ENABLE_SD_CARD: ${{ matrix.enable_sd_card }}
         run: |
           make ARCH=arm CROSS_COMPILE=arm-linux-gnueabihf- "$DEFCONFIG"
 
-          if [ "$VARIANT" = "sd-card" ]; then
+          if [ "$ENABLE_SD_CARD" = "1" ]; then
             ./scripts/config --enable CONFIG_MMC
             ./scripts/config --enable CONFIG_MMC_SUNXI
             ./scripts/config --enable CONFIG_CMD_MMC
@@ -70,13 +98,45 @@ jobs:
             ./scripts/config --enable CONFIG_EFI_PARTITION
           fi
 
+          if [ "$ENABLE_EMMC" = "1" ]; then
+            ./scripts/config --enable CONFIG_MMC
+            ./scripts/config --enable CONFIG_MMC_SUNXI
+            ./scripts/config --enable CONFIG_CMD_MMC
+            ./scripts/config --enable CONFIG_CMD_PART
+            ./scripts/config --enable CONFIG_SUPPORT_EMMC_BOOT
+            ./scripts/config --enable CONFIG_DOS_PARTITION
+            ./scripts/config --enable CONFIG_EFI_PARTITION
+          fi
+
+          if [ "$ENABLE_USB_UMS" = "1" ]; then
+            ./scripts/config --enable CONFIG_CMD_USB_MASS_STORAGE
+            ./scripts/config --enable CONFIG_USB_GADGET
+            ./scripts/config --enable CONFIG_USB_GADGET_DOWNLOAD
+            ./scripts/config --enable CONFIG_USB_GADGET_VBUS_DRAW
+            ./scripts/config --set-val CONFIG_USB_GADGET_VBUS_DRAW 500
+          fi
+
+          if [ "$ENABLE_DISPLAY_RGB" = "1" ]; then
+            ./scripts/config --enable CONFIG_VIDEO
+            ./scripts/config --enable CONFIG_DM_VIDEO
+            ./scripts/config --enable CONFIG_VIDEO_LCD_PANEL_RGB
+            ./scripts/config --enable CONFIG_VIDEO_LCD_IF_PARALLEL
+            ./scripts/config --enable CONFIG_VIDEO_DT_SIMPLEFB
+            # 10寸 RGB 屏时序与背光配置（请按实际 10 寸屏规格书与底板原理图调整）：
+            # 示例为常见 1024x600@60Hz 并行 RGB 时序，若为 1280x800 或其他参数请替换对应数值
+            ./scripts/config --set-str CONFIG_VIDEO_LCD_MODE "x:1024,y:600,depth:18,pclk_khz:51200,le:160,ri:160,up:23,lo:12,hs:20,vs:3,sync:0,vmode:0"
+            ./scripts/config --set-str CONFIG_VIDEO_LCD_POWER ""
+            ./scripts/config --set-str CONFIG_VIDEO_LCD_RESET ""
+            ./scripts/config --set-str CONFIG_VIDEO_LCD_BL_EN ""
+            ./scripts/config --set-str CONFIG_VIDEO_LCD_BL_PWM ""
+          fi
+
           make ARCH=arm CROSS_COMPILE=arm-linux-gnueabihf- olddefconfig
 
-      - name: Show SD/MMC config
-        if: matrix.variant == 'sd-card'
+      - name: Show effective config for ${{ matrix.variant }}
         working-directory: u-boot
         run: |
-          grep -E '^(CONFIG_MMC=|CONFIG_MMC_SUNXI=|CONFIG_CMD_MMC=|CONFIG_CMD_PART=|CONFIG_DOS_PARTITION=|CONFIG_EFI_PARTITION=)' .config || true
+          grep -E '^(CONFIG_MMC=|CONFIG_MMC_SUNXI=|CONFIG_CMD_MMC=|CONFIG_CMD_PART=|CONFIG_CMD_USB_MASS_STORAGE=|CONFIG_VIDEO=|CONFIG_DM_VIDEO=|CONFIG_VIDEO_LCD_PANEL_RGB=|CONFIG_VIDEO_LCD_MODE=)' .config || true
 
       - name: Build ${{ matrix.variant }}
         working-directory: u-boot
@@ -84,14 +144,18 @@ jobs:
           make ARCH=arm CROSS_COMPILE=arm-linux-gnueabihf- \
             -j"$(nproc)"
 
-      - name: Check output
+      - name: Stage variant SPL binaries
         run: |
-          test -s u-boot/u-boot-sunxi-with-spl.bin
-          ls -lh u-boot/u-boot-sunxi-with-spl.bin
+          mkdir -p out
+          cp u-boot/u-boot-sunxi-with-spl.bin "out/u-boot-sunxi-with-spl-${{ matrix.variant }}.bin"
+          cp u-boot/u-boot-sunxi-with-spl.bin "out/u-boot-sunxi-with-spl.bin"
+          ls -lh out/
 
       - name: Upload artifact
         uses: actions/upload-artifact@v4
         with:
           name: t113s3-${{ matrix.variant }}-u-boot-with-spl
-          path: u-boot/u-boot-sunxi-with-spl.bin
+          path: |
+            out/u-boot-sunxi-with-spl-${{ matrix.variant }}.bin
+            out/u-boot-sunxi-with-spl.bin
           if-no-files-found: error
