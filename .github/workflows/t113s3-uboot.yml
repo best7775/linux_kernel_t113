@@ -16,33 +16,26 @@ jobs:
       matrix:
         include:
           - order: "1"
-            variant: screen-pwm-pd22-only
-            defconfig: mangopi_mq_r_defconfig
-            bl_pwm: "PD22"
-            bl_en: ""
-            lcd_power: ""
-            bl_active_low: "1"
-          - order: "2"
-            variant: screen-pwm-pd22-bl-pe11
+            variant: pwm-pd22-en-pe11
             defconfig: mangopi_mq_r_defconfig
             bl_pwm: "PD22"
             bl_en: "PE11"
             lcd_power: ""
-            bl_active_low: "1"
-          - order: "3"
-            variant: screen-pwm-pd22-bl-pg13
-            defconfig: mangopi_mq_r_defconfig
-            bl_pwm: "PD22"
-            bl_en: "PG13"
-            lcd_power: ""
-            bl_active_low: "1"
-          - order: "4"
-            variant: screen-pwm-pd22-pwr-pe12-bl-pe11
+            bl_active_low: "0"
+          - order: "2"
+            variant: pwm-pd22-en-pe11-pwr-pe12
             defconfig: mangopi_mq_r_defconfig
             bl_pwm: "PD22"
             bl_en: "PE11"
             lcd_power: "PE12"
-            bl_active_low: "1"
+            bl_active_low: "0"
+          - order: "3"
+            variant: pwm-pd22-en-pg13
+            defconfig: mangopi_mq_r_defconfig
+            bl_pwm: "PD22"
+            bl_en: "PG13"
+            lcd_power: ""
+            bl_active_low: "0"
 
     steps:
       - name: Checkout U-Boot
@@ -79,11 +72,10 @@ jobs:
         run: |
           make ARCH=arm CROSS_COMPILE=arm-linux-gnueabihf- "${{ matrix.defconfig }}"
 
-          # 仅配置 1024x600 RGB18 屏幕及背光/电源引脚，不改动其他外设驱动
           ./scripts/config --enable CONFIG_VIDEO
           ./scripts/config --enable CONFIG_DM_VIDEO
-          ./scripts/config --enable CONFIG_VIDEO_LCD_PANEL_RGB
           ./scripts/config --enable CONFIG_VIDEO_LCD_IF_PARALLEL
+          ./scripts/config --enable CONFIG_VIDEO_LCD_PANEL_PARALLEL
           ./scripts/config --set-str CONFIG_VIDEO_LCD_MODE "x:1024,y:600,depth:18,pclk_khz:51000,le:170,ri:140,up:28,lo:2,hs:10,vs:5,sync:0,vmode:0"
 
           ./scripts/config --set-str CONFIG_VIDEO_LCD_BL_PWM "$BL_PWM"
@@ -95,6 +87,8 @@ jobs:
           else
             ./scripts/config --disable CONFIG_VIDEO_LCD_BL_PWM_ACTIVE_LOW
           fi
+
+          ./scripts/config --set-int CONFIG_CONS_INDEX 1
 
           make ARCH=arm CROSS_COMPILE=arm-linux-gnueabihf- olddefconfig
 
