@@ -1,4 +1,4 @@
-name: T113-S3 U-Boot matrix builds
+name: T113-S3 1024x600 RGB Test Matrix
 
 on:
   workflow_dispatch:
@@ -8,49 +8,60 @@ on:
 
 jobs:
   build:
-    name: Build ${{ matrix.variant }}
+    name: "${{ matrix.order }}-${{ matrix.variant }}"
     runs-on: ubuntu-24.04
 
     strategy:
       fail-fast: false
       matrix:
         include:
-          - variant: base
+          - order: "1"
+            variant: base-no-disp
             defconfig: mangopi_mq_r_defconfig
+            enable_disp_1024x600: "0"
             enable_usb_ums: "0"
             enable_emmc: "0"
-            enable_display_rgb: "0"
             enable_sd_card: "0"
-          - variant: usb-ums
+          - order: "2"
+            variant: rgb-1024x600-basic
             defconfig: mangopi_mq_r_defconfig
-            enable_usb_ums: "1"
-            enable_emmc: "0"
-            enable_display_rgb: "0"
-            enable_sd_card: "0"
-          - variant: emmc
-            defconfig: mangopi_mq_r_defconfig
-            enable_usb_ums: "0"
-            enable_emmc: "1"
-            enable_display_rgb: "0"
-            enable_sd_card: "0"
-          - variant: display-rgb-10inch
-            defconfig: mangopi_mq_r_defconfig
+            enable_disp_1024x600: "1"
             enable_usb_ums: "0"
             enable_emmc: "0"
-            enable_display_rgb: "1"
             enable_sd_card: "0"
-          - variant: display-usb-emmc-10inch
+            lcd_mode: "x:1024,y:600,depth:18,pclk_khz:51200,le:160,ri:160,up:23,lo:12,hs:20,vs:3,sync:0,vmode:0"
+          - order: "3"
+            variant: rgb-1024x600-24bit-alt-timing
             defconfig: mangopi_mq_r_defconfig
-            enable_usb_ums: "1"
-            enable_emmc: "1"
-            enable_display_rgb: "1"
-            enable_sd_card: "0"
-          - variant: sd-card
-            defconfig: mangopi_mq_r_defconfig
+            enable_disp_1024x600: "1"
             enable_usb_ums: "0"
             enable_emmc: "0"
-            enable_display_rgb: "0"
+            enable_sd_card: "0"
+            lcd_mode: "x:1024,y:600,depth:24,pclk_khz:51200,le:140,ri:160,up:20,lo:12,hs:20,vs:3,sync:0,vmode:0"
+          - order: "4"
+            variant: rgb-1024x600-sd
+            defconfig: mangopi_mq_r_defconfig
+            enable_disp_1024x600: "1"
+            enable_usb_ums: "0"
+            enable_emmc: "0"
             enable_sd_card: "1"
+            lcd_mode: "x:1024,y:600,depth:18,pclk_khz:51200,le:160,ri:160,up:23,lo:12,hs:20,vs:3,sync:0,vmode:0"
+          - order: "5"
+            variant: rgb-1024x600-emmc
+            defconfig: mangopi_mq_r_defconfig
+            enable_disp_1024x600: "1"
+            enable_usb_ums: "0"
+            enable_emmc: "1"
+            enable_sd_card: "0"
+            lcd_mode: "x:1024,y:600,depth:18,pclk_khz:51200,le:160,ri:160,up:23,lo:12,hs:20,vs:3,sync:0,vmode:0"
+          - order: "6"
+            variant: rgb-1024x600-usb-emmc
+            defconfig: mangopi_mq_r_defconfig
+            enable_disp_1024x600: "1"
+            enable_usb_ums: "1"
+            enable_emmc: "1"
+            enable_sd_card: "0"
+            lcd_mode: "x:1024,y:600,depth:18,pclk_khz:51200,le:160,ri:160,up:23,lo:12,hs:20,vs:3,sync:0,vmode:0"
 
     steps:
       - name: Checkout U-Boot
@@ -60,6 +71,11 @@ jobs:
           ref: v2025.01
           path: u-boot
           fetch-depth: 1
+
+      - name: Fetch szemzoa/awboot for reference
+        run: |
+          git clone --depth 1 https://github.com/szemzoa/awboot.git awboot-ref
+          ls -la awboot-ref
 
       - name: Install build dependencies
         run: |
@@ -77,17 +93,16 @@ jobs:
             python3-setuptools \
             swig
 
-      - name: Configure ${{ matrix.variant }}
+      - name: Configure ${{ matrix.order }}-${{ matrix.variant }}
         working-directory: u-boot
         env:
-          VARIANT: ${{ matrix.variant }}
-          DEFCONFIG: ${{ matrix.defconfig }}
+          ENABLE_DISP_1024X600: ${{ matrix.enable_disp_1024x600 }}
           ENABLE_USB_UMS: ${{ matrix.enable_usb_ums }}
           ENABLE_EMMC: ${{ matrix.enable_emmc }}
-          ENABLE_DISPLAY_RGB: ${{ matrix.enable_display_rgb }}
           ENABLE_SD_CARD: ${{ matrix.enable_sd_card }}
+          LCD_MODE: ${{ matrix.lcd_mode }}
         run: |
-          make ARCH=arm CROSS_COMPILE=arm-linux-gnueabihf- "$DEFCONFIG"
+          make ARCH=arm CROSS_COMPILE=arm-linux-gnueabihf- "${{ matrix.defconfig }}"
 
           if [ "$ENABLE_SD_CARD" = "1" ]; then
             ./scripts/config --enable CONFIG_MMC
@@ -116,46 +131,32 @@ jobs:
             ./scripts/config --set-val CONFIG_USB_GADGET_VBUS_DRAW 500
           fi
 
-          if [ "$ENABLE_DISPLAY_RGB" = "1" ]; then
+          if [ "$ENABLE_DISP_1024X600" = "1" ]; then
             ./scripts/config --enable CONFIG_VIDEO
             ./scripts/config --enable CONFIG_DM_VIDEO
             ./scripts/config --enable CONFIG_VIDEO_LCD_PANEL_RGB
             ./scripts/config --enable CONFIG_VIDEO_LCD_IF_PARALLEL
             ./scripts/config --enable CONFIG_VIDEO_DT_SIMPLEFB
-            # 10寸 RGB 屏时序与背光配置（请按实际 10 寸屏规格书与底板原理图调整）：
-            # 示例为常见 1024x600@60Hz 并行 RGB 时序，若为 1280x800 或其他参数请替换对应数值
-            ./scripts/config --set-str CONFIG_VIDEO_LCD_MODE "x:1024,y:600,depth:18,pclk_khz:51200,le:160,ri:160,up:23,lo:12,hs:20,vs:3,sync:0,vmode:0"
-            ./scripts/config --set-str CONFIG_VIDEO_LCD_POWER ""
-            ./scripts/config --set-str CONFIG_VIDEO_LCD_RESET ""
-            ./scripts/config --set-str CONFIG_VIDEO_LCD_BL_EN ""
-            ./scripts/config --set-str CONFIG_VIDEO_LCD_BL_PWM ""
+            ./scripts/config --set-str CONFIG_VIDEO_LCD_MODE "$LCD_MODE"
           fi
 
           make ARCH=arm CROSS_COMPILE=arm-linux-gnueabihf- olddefconfig
 
-      - name: Show effective config for ${{ matrix.variant }}
-        working-directory: u-boot
-        run: |
-          grep -E '^(CONFIG_MMC=|CONFIG_MMC_SUNXI=|CONFIG_CMD_MMC=|CONFIG_CMD_PART=|CONFIG_CMD_USB_MASS_STORAGE=|CONFIG_VIDEO=|CONFIG_DM_VIDEO=|CONFIG_VIDEO_LCD_PANEL_RGB=|CONFIG_VIDEO_LCD_MODE=)' .config || true
-
-      - name: Build ${{ matrix.variant }}
+      - name: Build ${{ matrix.order }}-${{ matrix.variant }}
         working-directory: u-boot
         run: |
           make ARCH=arm CROSS_COMPILE=arm-linux-gnueabihf- \
             -j"$(nproc)"
 
-      - name: Stage variant SPL binaries
+      - name: Package numbered SPL files
         run: |
-          mkdir -p out
-          cp u-boot/u-boot-sunxi-with-spl.bin "out/u-boot-sunxi-with-spl-${{ matrix.variant }}.bin"
-          cp u-boot/u-boot-sunxi-with-spl.bin "out/u-boot-sunxi-with-spl.bin"
-          ls -lh out/
+          mkdir -p "release/${{ matrix.order }}-${{ matrix.variant }}"
+          cp u-boot/u-boot-sunxi-with-spl.bin "release/${{ matrix.order }}-${{ matrix.variant }}/${{ matrix.order }}-${{ matrix.variant }}-u-boot-with-spl.bin"
+          ls -lh "release/${{ matrix.order }}-${{ matrix.variant }}/"
 
       - name: Upload artifact
         uses: actions/upload-artifact@v4
         with:
-          name: t113s3-${{ matrix.variant }}-u-boot-with-spl
-          path: |
-            out/u-boot-sunxi-with-spl-${{ matrix.variant }}.bin
-            out/u-boot-sunxi-with-spl.bin
+          name: "${{ matrix.order }}-${{ matrix.variant }}"
+          path: "release/${{ matrix.order }}-${{ matrix.variant }}/*.bin"
           if-no-files-found: error
