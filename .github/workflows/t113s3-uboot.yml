@@ -23,6 +23,7 @@ jobs:
             bison \
             flex \
             libssl-dev \
+            libgnutls28-dev \
             device-tree-compiler \
             swig \
             python3-dev \
@@ -81,6 +82,7 @@ jobs:
             ./scripts/config --disable CONFIG_SPL_USB_SUPPORT || true
             ./scripts/config --disable CONFIG_SPL_USB_HOST || true
             ./scripts/config --disable CONFIG_SPL_USB_GADGET || true
+            ./scripts/config --disable CONFIG_TOOLS_MKEFICAPSULE || true
           fi
 
           make olddefconfig
