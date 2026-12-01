@@ -1,4 +1,4 @@
-name: T113-S3 UART0 PE2-PE3 Only
+name: T113-S3 UART0 & DRAM Bringup Matrix
 
 on:
   workflow_dispatch:
@@ -8,8 +8,33 @@ on:
 
 jobs:
   build:
-    name: "1-uart0-pe2-pe3"
+    name: "${{ matrix.order }}-${{ matrix.variant }}"
     runs-on: ubuntu-24.04
+
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - order: "1"
+            variant: uart0-pe2-debug-uart-dram528
+            cons_index: "1"
+            dram_clk: "528"
+            debug_uart: "1"
+          - order: "2"
+            variant: uart0-pe2-debug-uart-dram408
+            cons_index: "1"
+            dram_clk: "408"
+            debug_uart: "1"
+          - order: "3"
+            variant: uart1-pg6-pg7-debug-uart
+            cons_index: "2"
+            dram_clk: "528"
+            debug_uart: "1"
+          - order: "4"
+            variant: uart0-pe2-std-dram360
+            cons_index: "1"
+            dram_clk: "360"
+            debug_uart: "0"
 
     steps:
       - name: Checkout U-Boot
@@ -36,21 +61,52 @@ jobs:
             python3-setuptools \
             swig
 
-      - name: Configure UART0 PE2-PE3
+      - name: Configure ${{ matrix.order }}-${{ matrix.variant }}
         working-directory: u-boot
+        env:
+          CONS_INDEX: ${{ matrix.cons_index }}
+          DRAM_CLK: ${{ matrix.dram_clk }}
+          DEBUG_UART: ${{ matrix.debug_uart }}
         run: |
           make ARCH=arm CROSS_COMPILE=arm-linux-gnueabihf- mangopi_mq_r_defconfig
+
+          # 1. 强制开启 SPL 串口与串口编号 (1=UART0/PE2-PE3, 2=UART1)
           ./scripts/config --enable CONFIG_SPL_SERIAL
+          ./scripts/config --set-val CONFIG_CONS_INDEX "$CONS_INDEX"
+
+          # 2. 调整片内 DRAM 时钟，排除高频初始化卡死导致无输出
+          ./scripts/config --set-val CONFIG_DRAM_CLK "$DRAM_CLK"
+
+          # 3. 开启早期调试串口 (在 DDR 初始化之前就强行向 0x02500000 UART0 吐字符)
+          if [ "$DEBUG_UART" = "1" ]; then
+            ./scripts/config --enable CONFIG_DEBUG_UART
+            ./scripts/config --enable CONFIG_DEBUG_UART_NS16550
+            ./scripts/config --set-val CONFIG_DEBUG_UART_BASE 0x02500000
+            ./scripts/config --set-val CONFIG_DEBUG_UART_CLOCK 24000000
+            ./scripts/config --set-val CONFIG_DEBUG_UART_SHIFT 2
+            ./scripts/config --enable CONFIG_DEBUG_UART_ANNOUNCE
+          fi
+
           make ARCH=arm CROSS_COMPILE=arm-linux-gnueabihf- olddefconfig
 
-      - name: Build u-boot-sunxi-with-spl.bin
+      - name: Show UART & DRAM config
+        working-directory: u-boot
+        run: |
+          grep -E '^(CONFIG_CONS_INDEX|CONFIG_DRAM_CLK|CONFIG_SPL_SERIAL|CONFIG_DEBUG_UART)' .config || true
+
+      - name: Build ${{ matrix.order }}-${{ matrix.variant }}
         working-directory: u-boot
         run: |
           make ARCH=arm CROSS_COMPILE=arm-linux-gnueabihf- -j"$(nproc)"
 
+      - name: Check output
+        run: |
+          test -s u-boot/u-boot-sunxi-with-spl.bin
+          ls -lh u-boot/u-boot-sunxi-with-spl.bin
+
       - name: Upload artifact
         uses: actions/upload-artifact@v4
         with:
-          name: "1-uart0-pe2-pe3"
+          name: "${{ matrix.order }}-${{ matrix.variant }}"
           path: u-boot/u-boot-sunxi-with-spl.bin
           if-no-files-found: error
