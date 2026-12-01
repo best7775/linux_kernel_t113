@@ -1,4 +1,4 @@
-name: T113-S3 / R528 SD Boot 1024x600 LCD Test
+name: T113-S3 Screen Only Pin & Backlight Test
 
 on:
   workflow_dispatch:
@@ -16,15 +16,33 @@ jobs:
       matrix:
         include:
           - order: "1"
-            variant: sd-1024x600-rgb18-bl-inv
+            variant: screen-pwm-pd22-only
             defconfig: mangopi_mq_r_defconfig
+            bl_pwm: "PD22"
+            bl_en: ""
+            lcd_power: ""
             bl_active_low: "1"
-            lcd_mode: "x:1024,y:600,depth:18,pclk_khz:51000,le:170,ri:140,up:28,lo:2,hs:10,vs:5,sync:0,vmode:0"
           - order: "2"
-            variant: sd-1024x600-rgb18-bl-normal
+            variant: screen-pwm-pd22-bl-pe11
             defconfig: mangopi_mq_r_defconfig
-            bl_active_low: "0"
-            lcd_mode: "x:1024,y:600,depth:18,pclk_khz:51000,le:170,ri:140,up:28,lo:2,hs:10,vs:5,sync:0,vmode:0"
+            bl_pwm: "PD22"
+            bl_en: "PE11"
+            lcd_power: ""
+            bl_active_low: "1"
+          - order: "3"
+            variant: screen-pwm-pd22-bl-pg13
+            defconfig: mangopi_mq_r_defconfig
+            bl_pwm: "PD22"
+            bl_en: "PG13"
+            lcd_power: ""
+            bl_active_low: "1"
+          - order: "4"
+            variant: screen-pwm-pd22-pwr-pe12-bl-pe11
+            defconfig: mangopi_mq_r_defconfig
+            bl_pwm: "PD22"
+            bl_en: "PE11"
+            lcd_power: "PE12"
+            bl_active_low: "1"
 
     steps:
       - name: Checkout U-Boot
@@ -54,25 +72,23 @@ jobs:
       - name: Configure ${{ matrix.order }}-${{ matrix.variant }}
         working-directory: u-boot
         env:
+          BL_PWM: ${{ matrix.bl_pwm }}
+          BL_EN: ${{ matrix.bl_en }}
+          LCD_POWER: ${{ matrix.lcd_power }}
           BL_ACTIVE_LOW: ${{ matrix.bl_active_low }}
-          LCD_MODE: ${{ matrix.lcd_mode }}
         run: |
           make ARCH=arm CROSS_COMPILE=arm-linux-gnueabihf- "${{ matrix.defconfig }}"
 
-          # SD 卡启动相关配置
-          ./scripts/config --enable CONFIG_MMC
-          ./scripts/config --enable CONFIG_MMC_SUNXI
-          ./scripts/config --enable CONFIG_CMD_MMC
-          ./scripts/config --enable CONFIG_CMD_PART
-          ./scripts/config --enable CONFIG_DOS_PARTITION
-          ./scripts/config --enable CONFIG_EFI_PARTITION
-
-          # 1024x600 RGB18 显示配置（按提取的设备树参数）
+          # 仅配置 1024x600 RGB18 屏幕及背光/电源引脚，不改动其他外设驱动
           ./scripts/config --enable CONFIG_VIDEO
           ./scripts/config --enable CONFIG_DM_VIDEO
           ./scripts/config --enable CONFIG_VIDEO_LCD_PANEL_RGB
           ./scripts/config --enable CONFIG_VIDEO_LCD_IF_PARALLEL
-          ./scripts/config --set-str CONFIG_VIDEO_LCD_MODE "$LCD_MODE"
+          ./scripts/config --set-str CONFIG_VIDEO_LCD_MODE "x:1024,y:600,depth:18,pclk_khz:51000,le:170,ri:140,up:28,lo:2,hs:10,vs:5,sync:0,vmode:0"
+
+          ./scripts/config --set-str CONFIG_VIDEO_LCD_BL_PWM "$BL_PWM"
+          ./scripts/config --set-str CONFIG_VIDEO_LCD_BL_EN "$BL_EN"
+          ./scripts/config --set-str CONFIG_VIDEO_LCD_POWER "$LCD_POWER"
 
           if [ "$BL_ACTIVE_LOW" = "1" ]; then
             ./scripts/config --enable CONFIG_VIDEO_LCD_BL_PWM_ACTIVE_LOW
@@ -88,6 +104,11 @@ jobs:
               make ARCH=arm CROSS_COMPILE=arm-linux-gnueabihf- olddefconfig
             fi
           fi
+
+      - name: Show screen config
+        working-directory: u-boot
+        run: |
+          grep -E '^(CONFIG_VIDEO|CONFIG_DM_VIDEO|CONFIG_VIDEO_LCD_)' .config || true
 
       - name: Build ${{ matrix.order }}-${{ matrix.variant }}
         working-directory: u-boot
