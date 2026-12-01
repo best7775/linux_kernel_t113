@@ -33,7 +33,7 @@ jobs:
         run: |
           UBOOT_DIR=""
           for d in "." "u-boot" "uboot"; do
-            if [ -d "$d/configs" ] && ls "$d/configs" | grep -qi "113"; then
+            if [ -d "$d/configs" ] && ls "$d/configs" | grep -qiE "t113|mangopi_mq_r"; then
               UBOOT_DIR="$d"
               break
             fi
@@ -45,16 +45,16 @@ jobs:
             UBOOT_DIR="uboot_upstream"
           fi
 
-          DEFCONFIG=$(ls "$UBOOT_DIR/configs" | grep -i "113" | head -n 1 || true)
+          DEFCONFIG=$(ls "$UBOOT_DIR/configs" | grep -iE "t113|mangopi_mq_r" | head -n 1 || true)
           if [ -z "$DEFCONFIG" ]; then
-            echo "No defconfig containing '113' found in $UBOOT_DIR/configs"
-            ls "$UBOOT_DIR/configs" | grep -iE "sun8i|mangopi|t113" || true
+            echo "No T113 / mangopi_mq_r defconfig found"
+            ls "$UBOOT_DIR/configs" | grep -iE "t113|mangopi|sun8i" || true
             exit 1
           fi
 
           echo "UBOOT_DIR=$UBOOT_DIR" >> "$GITHUB_ENV"
           echo "DEFCONFIG=$DEFCONFIG" >> "$GITHUB_ENV"
-          echo "Using UBOOT_DIR=$UBOOT_DIR, DEFCONFIG=$DEFCONFIG"
+          echo "Selected DEFCONFIG=$DEFCONFIG"
 
       - name: Configure UART0 (115200) and USB keyboard support
         working-directory: ${{ env.UBOOT_DIR }}
@@ -63,6 +63,7 @@ jobs:
           export CROSS_COMPILE=arm-linux-gnueabihf-
 
           make "${{ env.DEFCONFIG }}"
+          grep -q "CONFIG_ARCH_SUNXI=y" .config
 
           if [ -x "./scripts/config" ]; then
             ./scripts/config --enable CONFIG_DM_SERIAL || true
@@ -97,15 +98,13 @@ jobs:
           rm -rf out
           mkdir -p out
 
-          if [ -f "u-boot-sunxi-with-spl.bin" ]; then
-            cp u-boot-sunxi-with-spl.bin out/u-boot-sunxi-with-spl.bin
-          elif [ -f "u-boot-spl.bin" ]; then
-            cp u-boot-spl.bin out/u-boot-sunxi-with-spl.bin
-          else
-            echo "Built binary not found"
+          if [ ! -f "u-boot-sunxi-with-spl.bin" ]; then
+            echo "u-boot-sunxi-with-spl.bin not found"
+            ls -lh *.bin *.img 2>/dev/null || true
             exit 1
           fi
 
+          cp u-boot-sunxi-with-spl.bin out/u-boot-sunxi-with-spl.bin
           [ -f "u-boot.img" ] && cp u-boot.img out/u-boot.img || true
           ls -lh out/
 
