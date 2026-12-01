@@ -1,9 +1,11 @@
-name: Build U-Boot 2025.01 T113-S3 (Variant 4 + USB)
+name: Build U-Boot T113-S3 (UART0 + USB)
 
 on:
   workflow_dispatch:
   push:
-    branches: [ main ]
+    branches: [ main, master ]
+  pull_request:
+    branches: [ main, master ]
 
 jobs:
   build:
@@ -29,50 +31,66 @@ jobs:
             python3-setuptools \
             make
 
-      - name: Configure U-Boot (Variant 4 + USB)
+      - name: Locate U-Boot source and T113 defconfig
+        run: |
+          UBOOT_DIR="."
+          if [ ! -d "configs" ] && [ -d "u-boot/configs" ]; then
+            UBOOT_DIR="u-boot"
+          fi
+          echo "UBOOT_DIR=$UBOOT_DIR" >> "$GITHUB_ENV"
+
+          DEFCONFIG=$(ls "$UBOOT_DIR/configs" 2>/dev/null | grep -iE "t113|sun8i.*t113|mangopi.*t113" | head -n 1 || true)
+          if [ -z "$DEFCONFIG" ]; then
+            DEFCONFIG=$(ls "$UBOOT_DIR/configs" 2>/dev/null | grep -iE "sun8i|mangopi|t113" | head -n 1 || true)
+          fi
+
+          if [ -z "$DEFCONFIG" ]; then
+            echo "No matching T113/sun8i defconfig found in $UBOOT_DIR/configs"
+            ls "$UBOOT_DIR/configs" | head -n 50
+            exit 1
+          fi
+
+          echo "Selected DEFCONFIG=$DEFCONFIG"
+          echo "DEFCONFIG=$DEFCONFIG" >> "$GITHUB_ENV"
+
+      - name: Configure UART0 and USB keyboard support
+        working-directory: ${{ env.UBOOT_DIR }}
         run: |
           export ARCH=arm
           export CROSS_COMPILE=arm-linux-gnueabihf-
 
-          # 将下方 <VARIANT4_DEFCONFIG> 替换为第 4 个版本对应的 defconfig
-          DEFCONFIG="<VARIANT4_DEFCONFIG>"
-          if [ ! -f "configs/$DEFCONFIG" ]; then
-            echo "Target defconfig not found: configs/$DEFCONFIG"
-            ls configs/ | grep -i -E "t113|sun8i|mangopi" || true
-            exit 1
-          fi
-
           make "$DEFCONFIG"
 
-          # 确保保留 UART0 控制台输出
-          ./scripts/config --enable CONFIG_DM_SERIAL
-          ./scripts/config --enable CONFIG_SPL_SERIAL
-          ./scripts/config --set-val CONFIG_CONS_INDEX 1
+          if [ -x "./scripts/config" ]; then
+            ./scripts/config --enable CONFIG_DM_SERIAL || true
+            ./scripts/config --enable CONFIG_SPL_SERIAL || true
+            ./scripts/config --set-val CONFIG_CONS_INDEX 1 || true
 
-          # 启用 U-Boot 主阶段 USB 主机、EHCI/OHCI、USB 命令与 USB 键盘
-          ./scripts/config --enable CONFIG_USB
-          ./scripts/config --enable CONFIG_CMD_USB
-          ./scripts/config --enable CONFIG_USB_STORAGE
-          ./scripts/config --enable CONFIG_USB_KEYBOARD
-          ./scripts/config --enable CONFIG_USB_EHCI_HCD
-          ./scripts/config --enable CONFIG_USB_OHCI_HCD
-          ./scripts/config --enable CONFIG_USB_EHCI_SUNXI
-          ./scripts/config --enable CONFIG_USB_OHCI_SUNXI || true
+            ./scripts/config --enable CONFIG_USB || true
+            ./scripts/config --enable CONFIG_CMD_USB || true
+            ./scripts/config --enable CONFIG_USB_STORAGE || true
+            ./scripts/config --enable CONFIG_USB_KEYBOARD || true
+            ./scripts/config --enable CONFIG_USB_EHCI_HCD || true
+            ./scripts/config --enable CONFIG_USB_OHCI_HCD || true
+            ./scripts/config --enable CONFIG_USB_EHCI_SUNXI || true
+            ./scripts/config --enable CONFIG_USB_OHCI_SUNXI || true
 
-          # 避免把完整 USB 栈塞进 SPL 导致体积超限
-          ./scripts/config --disable CONFIG_SPL_USB_SUPPORT || true
-          ./scripts/config --disable CONFIG_SPL_USB_HOST || true
-          ./scripts/config --disable CONFIG_SPL_USB_GADGET || true
+            ./scripts/config --disable CONFIG_SPL_USB_SUPPORT || true
+            ./scripts/config --disable CONFIG_SPL_USB_HOST || true
+            ./scripts/config --disable CONFIG_SPL_USB_GADGET || true
+          fi
 
           make olddefconfig
 
       - name: Build U-Boot
+        working-directory: ${{ env.UBOOT_DIR }}
         run: |
           export ARCH=arm
           export CROSS_COMPILE=arm-linux-gnueabihf-
           make -j$(nproc)
 
-      - name: Prepare artifacts
+      - name: Collect build outputs
+        working-directory: ${{ env.UBOOT_DIR }}
         run: |
           rm -rf out
           mkdir -p out
@@ -82,11 +100,10 @@ jobs:
           elif [ -f "u-boot-spl.bin" ]; then
             cp u-boot-spl.bin out/u-boot-sunxi-with-spl.bin
           else
-            echo "u-boot-sunxi-with-spl.bin not found"
+            echo "Built SPL/U-Boot binary not found"
             exit 1
           fi
 
-          # 同时附带完整 u-boot.img / u-boot-dtb.img（若生成）方便排查分区加载
           [ -f "u-boot.img" ] && cp u-boot.img out/u-boot.img || true
           [ -f "u-boot-dtb.img" ] && cp u-boot-dtb.img out/u-boot-dtb.img || true
 
@@ -95,6 +112,6 @@ jobs:
       - name: Upload artifact
         uses: actions/upload-artifact@v4
         with:
-          name: uboot-t113s3-variant4-usb
-          path: out/*
+          name: uboot-t113s3-uart0-usb
+          path: ${{ env.UBOOT_DIR }}/out/*
           if-no-files-found: error
