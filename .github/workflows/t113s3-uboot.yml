@@ -1,4 +1,4 @@
-name: Build U-Boot T113-S3 (UART0 + USB)
+name: Build T113 U-Boot (UART0 + USB)
 
 on:
   workflow_dispatch:
@@ -6,20 +6,12 @@ on:
     branches: [ main, master ]
 
 jobs:
-  build:
+  build-t113-uboot:
     runs-on: ubuntu-latest
     steps:
-      - name: Checkout current repository
+      - name: Checkout repository
         uses: actions/checkout@v4
         with:
-          path: current_repo
-
-      - name: Checkout U-Boot source repository
-        uses: actions/checkout@v4
-        with:
-          # 请替换为实际包含 U-Boot 2025.01（第 4 版）源码的仓库，如: ${{ github.repository_owner }}/u-boot
-          repository: ${{ github.repository_owner }}/u-boot
-          path: uboot_src
           submodules: recursive
 
       - name: Install build dependencies
@@ -37,35 +29,26 @@ jobs:
             python3-setuptools \
             make
 
-      - name: Inspect directory and find T113 defconfig
+      - name: Prepare T113 U-Boot source
         run: |
-          echo "=== current_repo ==="
-          ls -la current_repo
-          echo "=== uboot_src ==="
-          ls -la uboot_src
-
           UBOOT_DIR=""
-          for candidate in "uboot_src" "uboot_src/u-boot" "current_repo" "current_repo/u-boot"; do
-            if [ -d "$candidate/configs" ]; then
-              UBOOT_DIR="$candidate"
+          for d in "." "u-boot" "uboot"; do
+            if [ -d "$d/configs" ] && ls "$d/configs" | grep -qi "113"; then
+              UBOOT_DIR="$d"
               break
             fi
           done
 
           if [ -z "$UBOOT_DIR" ]; then
-            echo "ERROR: No U-Boot 'configs' directory found in current_repo or uboot_src."
-            echo "Please verify which repository/branch holds U-Boot 2025.01 source code."
-            exit 1
+            rm -rf uboot_upstream
+            git clone --depth=1 --branch=v2025.01 https://source.denx.de/u-boot/u-boot.git uboot_upstream
+            UBOOT_DIR="uboot_upstream"
           fi
 
-          DEFCONFIG=$(ls "$UBOOT_DIR/configs" | grep -iE "t113|mangopi" | head -n 1 || true)
+          DEFCONFIG=$(ls "$UBOOT_DIR/configs" | grep -i "113" | head -n 1 || true)
           if [ -z "$DEFCONFIG" ]; then
-            DEFCONFIG=$(ls "$UBOOT_DIR/configs" | grep -iE "sun8i" | head -n 1 || true)
-          fi
-
-          if [ -z "$DEFCONFIG" ]; then
-            echo "ERROR: No t113/mangopi/sun8i defconfig in $UBOOT_DIR/configs"
-            ls "$UBOOT_DIR/configs" | head -n 60
+            echo "No defconfig containing '113' found in $UBOOT_DIR/configs"
+            ls "$UBOOT_DIR/configs" | grep -iE "sun8i|mangopi|t113" || true
             exit 1
           fi
 
@@ -73,13 +56,13 @@ jobs:
           echo "DEFCONFIG=$DEFCONFIG" >> "$GITHUB_ENV"
           echo "Using UBOOT_DIR=$UBOOT_DIR, DEFCONFIG=$DEFCONFIG"
 
-      - name: Configure UART0 and USB keyboard support
+      - name: Configure UART0 (115200) and USB keyboard support
         working-directory: ${{ env.UBOOT_DIR }}
         run: |
           export ARCH=arm
           export CROSS_COMPILE=arm-linux-gnueabihf-
 
-          make "$DEFCONFIG"
+          make "${{ env.DEFCONFIG }}"
 
           if [ -x "./scripts/config" ]; then
             ./scripts/config --enable CONFIG_DM_SERIAL || true
@@ -88,7 +71,6 @@ jobs:
 
             ./scripts/config --enable CONFIG_USB || true
             ./scripts/config --enable CONFIG_CMD_USB || true
-            ./scripts/config --enable CONFIG_USB_STORAGE || true
             ./scripts/config --enable CONFIG_USB_KEYBOARD || true
             ./scripts/config --enable CONFIG_USB_EHCI_HCD || true
             ./scripts/config --enable CONFIG_USB_OHCI_HCD || true
@@ -102,14 +84,14 @@ jobs:
 
           make olddefconfig
 
-      - name: Build U-Boot
+      - name: Build T113 U-Boot
         working-directory: ${{ env.UBOOT_DIR }}
         run: |
           export ARCH=arm
           export CROSS_COMPILE=arm-linux-gnueabihf-
           make -j$(nproc)
 
-      - name: Collect build outputs
+      - name: Collect u-boot-sunxi-with-spl.bin
         working-directory: ${{ env.UBOOT_DIR }}
         run: |
           rm -rf out
@@ -120,18 +102,16 @@ jobs:
           elif [ -f "u-boot-spl.bin" ]; then
             cp u-boot-spl.bin out/u-boot-sunxi-with-spl.bin
           else
-            echo "Built SPL/U-Boot binary not found"
+            echo "Built binary not found"
             exit 1
           fi
 
           [ -f "u-boot.img" ] && cp u-boot.img out/u-boot.img || true
-          [ -f "u-boot-dtb.img" ] && cp u-boot-dtb.img out/u-boot-dtb.img || true
-
           ls -lh out/
 
       - name: Upload artifact
         uses: actions/upload-artifact@v4
         with:
-          name: uboot-t113s3-uart0-usb
+          name: t113-uboot-uart0-usb
           path: ${{ env.UBOOT_DIR }}/out/*
           if-no-files-found: error
