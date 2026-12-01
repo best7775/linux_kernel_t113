@@ -1,0 +1,49 @@
+name: AWBoot T113-S3 builds
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main, master]
+  pull_request:
+
+jobs:
+  build:
+    name: Build ${{ matrix.variant }}
+    runs-on: ubuntu-24.04
+
+    strategy:
+      fail-fast: false
+      matrix:
+        variant: [fel, sdmmc, emmc, spi]
+
+    steps:
+      - name: Checkout AWBoot
+        uses: actions/checkout@v4
+
+      - name: Install build tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y \
+            make \
+            gcc-arm-none-eabi \
+            binutils-arm-none-eabi \
+            build-essential
+
+      - name: Show compiler version
+        run: arm-none-eabi-gcc --version
+
+      - name: Build ${{ matrix.variant }}
+        run: |
+          make clean
+          make CROSS_COMPILE=arm-none-eabi \
+            VARIANT=${{ matrix.variant }} \
+            LOG_LEVEL=40
+
+      - name: Upload AWBoot binaries
+        uses: actions/upload-artifact@v4
+        with:
+          name: awboot-${{ matrix.variant }}
+          path: |
+            awboot-*.bin
+            spi-boot.img
+          if-no-files-found: error
